@@ -59,3 +59,19 @@ header protection needs both interfaces. Preserve the full counter/nonce IV.
  }
  #define chacha20_crypt(s, d, src, b) __compat_chacha20_crypt((s),(d),(src),(b))
  
+
+--- a/src/receive.c
++++ b/src/receive.c
+@@ -147,5 +147,11 @@
+ 		if (protected) {
+ 			chacha20_crypt(&state, hash, hash, sizeof(hash));
+-			state.x[12] = 0; // rewind counter to 0
++			/* Rewind the block counter before decrypting the full header. */
++#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 16, 0) && \
++    defined(GL_FORCE_USE_ZINC_CRYPTO) && (GL_FORCE_USE_ZINC_CRYPTO == 1)
++			state.zinc.counter[0] = 0;
++#else
++			state.x[12] = 0;
++#endif
+ 		}
+ 	}
