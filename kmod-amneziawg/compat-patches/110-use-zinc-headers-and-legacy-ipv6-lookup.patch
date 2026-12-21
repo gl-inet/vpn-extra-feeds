@@ -1,0 +1,94 @@
+Use the bundled Zinc ChaCha headers on older kernels that lack crypto/chacha.h.
+Select the IPv6 route lookup signature from the kernel headers so the same
+module can build against both Siflower 4.14 and newer vendor kernels.
+
+diff --git a/src/compat/Kbuild.include b/src/compat/Kbuild.include
+index abd6b40..0077dda 100644
+--- a/src/compat/Kbuild.include
++++ b/src/compat/Kbuild.include
+@@ -54,6 +54,10 @@ ifeq ($(shell grep -s -F "addr_gen_mode" "$(srctree)/include/linux/ipv6.h"),)
+ ccflags-y += -DCOMPAT_CANNOT_USE_DEV_CNF
+ endif
+ 
++ifneq ($(shell grep -s -E "ip6_dst_lookup_flow.[[:space:]]*const[[:space:]]+struct[[:space:]]+sock" "$(srctree)/include/net/ipv6.h"),)
++ccflags-y += -DCOMPAT_IP6_DST_LOOKUP_FLOW_NO_NET
++endif
++
+ ifdef CONFIG_HZ
+ ifeq ($(wildcard $(CURDIR)/include/generated/timeconst.h),)
+ ccflags-y += $(shell bash -c '((a=$(CONFIG_HZ), b=1000000)); while ((b > 0)); do ((t=b, b=a%b, a=t)); done; echo "-DHZ_TO_USEC_NUM=$$((1000000/a)) -DHZ_TO_USEC_DEN=$$(($(CONFIG_HZ)/a))";')
+diff --git a/src/compat/compat.h b/src/compat/compat.h
+index f38119d..37de093 100644
+--- a/src/compat/compat.h
++++ b/src/compat/compat.h
+@@ -1432,14 +1432,15 @@ static inline struct dst_entry *ip6_dst_lookup_flow(struct net *net, const struc
+ #endif
+ 
+ #if LINUX_VERSION_CODE < KERNEL_VERSION(6, 16, 0)
+-#include <crypto/chacha.h>
+ #if defined(GL_FORCE_USE_ZINC_CRYPTO) && (GL_FORCE_USE_ZINC_CRYPTO == 1)
+ #include <zinc/chacha20.h>
+-#endif
+-#define CHACHA_KEY_WORDS	8
++#else
++#include <crypto/chacha.h>
+ #ifndef CHACHA_STATE_WORDS
+ #define CHACHA_STATE_WORDS	(CHACHA_BLOCK_SIZE / sizeof(u32))
+ #endif
++#endif
++#define CHACHA_KEY_WORDS	8
+ 
+ struct chacha_state {
+ #if defined(GL_FORCE_USE_ZINC_CRYPTO) && (GL_FORCE_USE_ZINC_CRYPTO == 1)
+diff --git a/src/header_protection.c b/src/header_protection.c
+index 152d5e7..5e791a8 100644
+--- a/src/header_protection.c
++++ b/src/header_protection.c
+@@ -1,8 +1,6 @@
+ #include "header_protection.h"
+ #include "device.h"
+ 
+-#include <crypto/chacha.h>
+-
+ bool awg_header_protection_init(struct chacha_state *state, struct wg_device *wg, u8 *nonce) {
+ 	struct header_protection* p = &wg->header_protection;
+ 	bool res = false;
+diff --git a/src/header_protection.h b/src/header_protection.h
+index 9a36234..65da386 100644
+--- a/src/header_protection.h
++++ b/src/header_protection.h
+@@ -4,12 +4,17 @@
+ #include "messages.h"
+ 
+ #include <linux/types.h>
++#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 16, 0) && \
++    defined(GL_FORCE_USE_ZINC_CRYPTO) && (GL_FORCE_USE_ZINC_CRYPTO == 1)
++#include <zinc/chacha20.h>
++#else
+ #include <crypto/chacha.h>
++#endif
+ 
+ struct wg_device;
+ 
+ enum header_protection_lengths {
+-    HEADER_PROTECTION_KEY_SIZE = CHACHA_KEY_SIZE,
++    HEADER_PROTECTION_KEY_SIZE = CHACHA_KEY_WORDS * sizeof(u32),
+     HEADER_PROTECTION_NONCE_SIZE = 12,
+ };
+ 
+diff --git a/src/socket.c b/src/socket.c
+index 9036e4d..80a4a49 100644
+--- a/src/socket.c
++++ b/src/socket.c
+@@ -137,7 +137,11 @@ static int send6(struct wg_device *wg, struct sk_buff *skb,
+ 			if (cache)
+ 				dst_cache_reset(cache);
+ 		}
++#ifdef COMPAT_IP6_DST_LOOKUP_FLOW_NO_NET
++		dst = ip6_dst_lookup_flow(sock, &fl, NULL);
++#else
+ 		dst = ip6_dst_lookup_flow(sock_net(sock), sock, &fl, NULL);
++#endif
+ 		if (IS_ERR(dst)) {
+ 			ret = PTR_ERR(dst);
+ 			net_dbg_ratelimited("%s: No route to %pISpfsc, error %d\n",
