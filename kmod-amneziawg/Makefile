@@ -18,7 +18,8 @@ include $(CURDIR)/build-oot.mk
 MT798X_DEP := +TARGET_mediatek_mt7981||TARGET_mediatek_mt7986||TARGET_mediatek_mt7987||TARGET_mediatek_mt7988||TARGET_mediatek_filogic||TARGET_ramips_mt7621
 QUECTEL_RG650V_DEP := +TARGET_sdx75
 QUECTEL_RG228QD_DEP := +TARGET_qmb415
-CRYPTO_DEP := +$(MT798X_DEP)||$(QUECTEL_RG650V_DEP)||$(QUECTEL_RG228QD_DEP)
+QSDK_IPQ52XX_DEP := +TARGET_ipq52xx
+CRYPTO_DEP := +$(MT798X_DEP)||$(QUECTEL_RG650V_DEP)||$(QUECTEL_RG228QD_DEP)||$(QSDK_IPQ52XX_DEP)
 
 define KernelPackage/amneziawg
   SECTION:=kernel
